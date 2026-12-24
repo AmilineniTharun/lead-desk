@@ -41,3 +41,24 @@ Removed the in-memory counter and its increment logic. Updated the `/api/stats` 
 
 ### Investigation Limitation
 Existing database records and midnight rollover were tested. A full server restart and multiple-instance deployment were not independently tested.
+
+## Incident 3: Slow leads list with hundreds of records
+
+### Investigation
+I inspected the `/api/leads` endpoint in `server/app.js`. The endpoint retrieved all accessible leads and then executed additional database queries for each lead to retrieve its owner name and notes count.
+
+### Root Cause
+The endpoint suffered from the N+1 query problem. For N leads with assigned owners, the endpoint performed 2N + 1 queries to retrieve lead information, plus one query to identify the current user. This caused unnecessary database operations as the number of leads increased.
+
+### Fix
+Replaced the repeated per-lead queries with a single SQL query using LEFT JOIN, GROUP BY and COALESCE. The updated query retrieves lead details, owner names and notes counts while preserving existing filtering, sorting and response structure.
+
+### Regression Testing
+- Added a performance regression test with 20 leads.
+- Confirmed that the test failed before the fix with 42 SQL statement preparations instead of 2.
+- Confirmed that the test passed after the fix with only 2 preparations, a reduction of approximately 95.2%.
+- Added a test verifying owner names, notes counts and unassigned leads.
+- All ten tests passed after the fix.
+
+### Investigation Limitation
+The reduction in SQL statement preparations was verified locally. Actual production response times were not measured.
