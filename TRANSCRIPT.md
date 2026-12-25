@@ -1,6 +1,6 @@
 # AI Assistance Transcript — Lead Desk
 
-**Candidate:** Tharun  
+**Candidate:** Amilineni Tharun  
 **Assignment:** Software Developer Intern, Marketing Mojito  
 **AI tool:** OpenAI ChatGPT  
 **Repository:** https://github.com/AmilineniTharun/lead-desk
