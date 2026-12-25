@@ -62,3 +62,29 @@ Replaced the repeated per-lead queries with a single SQL query using LEFT JOIN, 
 
 ### Investigation Limitation
 The reduction in SQL statement preparations was verified locally. Actual production response times were not measured.
+
+## Incident 4: Manager can access leads from another team
+
+### Investigation
+I inspected `server/lib/access.js` and the lead-related endpoints in `server/app.js`. I found that managers were granted the same lead visibility as administrators. Individual lead details and note creation endpoints also lacked lead-level authorization checks.
+
+### Root Cause
+The `leadScope()` function returned an unrestricted SQL condition for both administrators and managers. Additionally, the lead details and note creation endpoints retrieved leads by ID without checking the user's role, team or ownership permissions.
+
+### Fix
+- Separated administrator and manager permissions in `leadScope()`.
+- Restricted managers to leads belonging to their own team.
+- Preserved existing member permissions.
+- Applied the same authorization scope to lead details and note creation endpoints.
+- Returned HTTP 404 for inaccessible leads to avoid revealing their existence.
+
+### Regression Testing
+- Confirmed that all three unauthorized access tests failed before the fix and passed afterward.
+- Verified that sales managers cannot list, view or add notes to accounts leads.
+- Verified that managers can view and add notes to their own team's leads.
+- Verified that administrators can list leads from both teams.
+- Verified that members can list only their own and unassigned leads within their team.
+- All sixteen tests passed after the fix.
+
+### Investigation Limitation
+The fix addresses lead-level authorization. The existing demo authentication mechanism remains unchanged. A comprehensive security audit was outside the scope of this fix.
