@@ -88,3 +88,33 @@ The `leadScope()` function returned an unrestricted SQL condition for both admin
 
 ### Investigation Limitation
 The fix addresses lead-level authorization. The existing demo authentication mechanism remains unchanged. A comprehensive security audit was outside the scope of this fix.
+
+## Incident 5: Notes appear empty after database migration
+
+### Investigation
+I inspected the notes table migrations, migration runner, lead details endpoint and seed script. I found that migration 003 introduced a new `content` column but used an incorrect condition when copying existing note text. The seed script also inserted notes without populating the new column.
+
+### Root Cause
+Migration `003_notes_content.sql` used `WHERE content IS NOT NULL` instead of `WHERE content IS NULL`. Newly added content values were NULL, so existing notes were not backfilled.
+
+The lead details endpoint reads note text from the `content` column, which caused affected notes to appear empty even though their original text remained in the `body` column.
+
+Additionally, the seed script populated only the `body` column.
+
+### Fix
+- Added `004_backfill_notes_content.sql` to restore missing content from the existing body column.
+- Preserved previously applied migration files.
+- Restricted the backfill to NULL content values to avoid overwriting valid data.
+- Updated the seed script to populate both body and content columns.
+
+### Regression Testing
+- Simulated an existing database with legacy notes and previously applied migrations.
+- Confirmed that the migration regression test failed before the fix because content was NULL.
+- Confirmed that the new migration restored the original note text.
+- Reproduced the seed issue with 399 affected notes before the seed fix and zero affected notes afterward.
+- Verified that existing valid content remained unchanged.
+- Verified that applied migrations were not executed again.
+- All nineteen tests passed after the fixes.
+
+### Investigation Limitation
+The migration and seed fixes were verified using temporary test databases. No production database was accessed or modified.
