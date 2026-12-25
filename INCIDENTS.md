@@ -118,3 +118,45 @@ Additionally, the seed script populated only the `body` column.
 
 ### Investigation Limitation
 The migration and seed fixes were verified using temporary test databases. No production database was accessed or modified.
+
+## Incident 6: Duplicate leads and thank-you emails
+
+### Reported issue
+Repeated submissions from the enquiry form create duplicate lead records and multiple thank-you emails.
+
+### Investigation
+- Inspected the enquiry form, lead creation endpoint, database schema, and mailer implementation.
+- Found that the frontend reused the same submission ID until a successful response but allowed repeated clicks.
+- Found that the backend sent the thank-you email before inserting the lead and did not enforce submission ID uniqueness.
+- Reproduced the issue using two concurrent requests with the same submission ID. The regression test initially produced two leads and two emails.
+
+### Root cause
+The lead creation endpoint was not idempotent. Concurrent requests could independently send emails and insert leads because there was no database-level uniqueness constraint or duplicate submission handling.
+
+### Fix
+- Added migration `005_unique_submission_id.sql` to enforce uniqueness for non-null submission IDs.
+- Preserved historical duplicate lead records by retaining the submission ID on the lowest-ID record and clearing it on subsequent duplicate records.
+- Changed the backend to insert the lead before sending the thank-you email.
+- Used `ON CONFLICT DO NOTHING` to handle duplicate submissions atomically.
+- Returned the existing lead ID with HTTP 200 for duplicate submissions without sending another email.
+- Added frontend submission protection using `useRef`, `useState`, and a disabled Send button.
+- Preserved the submission ID on failed requests so that retries reuse the same identifier.
+
+### Regression tests
+- Concurrent duplicate submissions create only one lead and one email.
+- Sequential retries return the existing lead without sending another email.
+- Different submission IDs allow identical enquiry content.
+- The corrective migration preserves historical lead records and prevents future duplicate submission IDs.
+
+### Verification
+- Before the fix: two leads and two emails were generated for the same submission ID.
+- After the fix: one lead and one email were generated.
+- All 23 automated tests passed.
+- The frontend production build completed successfully.
+
+### Limitations
+The migration preserves historical lead records but clears submission ID metadata from non-canonical duplicates. This policy should be reviewed before production deployment.
+
+If email delivery fails after the lead has been inserted, automatic email recovery is not guaranteed. Exactly-once delivery across external provider failures would require additional mechanisms such as a transactional outbox and provider-level idempotency.
+
+Frontend compilation was verified, but browser-level double-click behaviour and production email delivery were not independently tested.

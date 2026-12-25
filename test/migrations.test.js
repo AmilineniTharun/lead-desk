@@ -134,3 +134,60 @@ test('backfill preserves existing valid note content', () => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('submission migration preserves historical duplicate leads', () => {
+  const db = openDb(':memory:');
+  const dir = mkdtempSync(join(tmpdir(), 'submission-migration-'));
+
+  try {
+    const files = [
+      '001_init.sql',
+      '002_notes.sql',
+      '003_notes_content.sql',
+      '004_backfill_notes_content.sql',
+    ];
+
+    for (const file of files) {
+      copyFileSync(
+        join('server', 'migrations', file),
+        join(dir, file)
+      );
+    }
+
+    migrate(db, dir);
+
+    const insert = db.prepare(`
+      INSERT INTO leads
+        (id, name, email, message, submission_id)
+      VALUES (?, ?, ?, ?, ?)
+    `);
+
+    insert.run(101, 'Customer', 'customer@test.example',
+      'Need quotation', 'duplicate-123');
+
+    insert.run(102, 'Customer', 'customer@test.example',
+      'Need quotation', 'duplicate-123');
+
+    migrate(db);
+
+    const leads = db.prepare(`
+      SELECT id, submission_id
+      FROM leads
+      ORDER BY id
+    `).all();
+
+    assert.equal(leads.length, 2);
+    assert.equal(leads[0].submission_id, 'duplicate-123');
+    assert.equal(leads[1].submission_id, null);
+
+    assert.throws(() => {
+      insert.run(103, 'Customer', 'customer@test.example',
+        'Need quotation', 'duplicate-123');
+    }, /UNIQUE constraint failed/);
+
+    assert.deepEqual(migrate(db), []);
+  } finally {
+    db.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
